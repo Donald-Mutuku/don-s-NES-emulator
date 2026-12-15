@@ -213,3 +213,207 @@ uint8_t olc6502::REL()
         addr_rel |= 0xFF00;
     return 0;
 }
+
+
+
+// INSTRUCTIONS
+
+// this fetches whatever address we get from our addressing mode
+// except when the addressing mode is IMPLIED
+uint8_t olc6502::fetch(){
+    if (!(lookup[opcode].addrmode == &olc6502::IMP))
+        fetched = read(addr_abs);
+    return fetched;
+}
+
+// bitwise AND
+uint8_t olc6502::AND(){
+    fetch();
+    a &= fetched;
+    // set Zero flag if a is 0
+    SetFlag(Z, a == 0x00);
+    // set Negative flag if the 7th bit is 1
+    SetFlag(N, a & 0x80);
+    // this operation may require an additional clock cycle
+    return 1;
+}
+
+// branching instructions
+// first, we check if the flag is active
+// if so, we need to branch, so we need an extra cycle for that
+// if we are crossing a page boundary, we need yet another cycle for that, so a total of 2
+// pc + addr_rel tells the cpu where to go if the flag is active
+// all branch instructions work the exact same way.
+
+// BRANCH IF CARRY BIT IS SET
+uint8_t olc6502::BCS(){
+    if (GetFlag(C) == 1)
+    {
+        cycles++;
+        addr_abs = pc + addr_rel;
+
+        if ((addr_abs & 0xFF00) != (pc & 0xFF00))
+            cycles++;
+
+        pc = addr_abs;
+    }
+    return 0;
+}
+
+// BRANCH IF CARRY BIT IS CLEAR / NOT SET
+uint8_t olc6502::BCC(){
+    if (GetFlag(C) == 0)
+    {
+        cycles++;
+        addr_abs = pc + addr_rel;
+
+        if ((addr_abs & 0xFF00) != (pc & 0xFF00))
+            cycles++;
+
+        pc = addr_abs;
+    }
+    return 0;
+}
+
+// BRANCH IF EQUAL
+// to check if two value are equal, CMP subtracts the two values. if the answer is 0, then the values are equal
+// hence it triggers the zero flag
+uint8_t olc6502::BEQ(){
+    if (GetFlag(Z) == 1)
+    {
+        cycles++;
+        addr_abs = pc + addr_rel;
+
+        if ((addr_abs & 0xFF00) != (pc & 0xFF00))
+            cycles++;
+
+        pc = addr_abs;
+    }
+    return 0;
+}
+
+// BRANCH IF NOT EQUAL
+uint8_t olc6502::BNE(){
+    if (GetFlag(Z) == 0)
+    {
+        cycles++;
+        addr_abs = pc + addr_rel;
+
+        if ((addr_abs & 0xFF00) != (pc & 0xFF00))
+            cycles++;
+
+        pc = addr_abs;
+    }
+    return 0;
+}
+
+// BRANCH IF NEGATIVE
+uint8_t olc6502::BMI(){
+    if (GetFlag(N) == 1)
+    {
+        cycles++;
+        addr_abs = pc + addr_rel;
+
+        if ((addr_abs & 0xFF00) != (pc & 0xFF00))
+            cycles++;
+
+        pc = addr_abs;
+    }
+    return 0;
+}
+
+// BRANCH IF POSITIVE
+uint8_t olc6502::BPL(){
+    if (GetFlag(N) == 0)
+    {
+        cycles++;
+        addr_abs = pc + addr_rel;
+
+        if ((addr_abs & 0xFF00) != (pc & 0xFF00))
+            cycles++;
+
+        pc = addr_abs;
+    }
+    return 0;
+}
+
+// BRANCH IF OVERFLOWED
+uint8_t olc6502::BEQ(){
+    if (GetFlag(V) == 1)
+    {
+        cycles++;
+        addr_abs = pc + addr_rel;
+
+        if ((addr_abs & 0xFF00) != (pc & 0xFF00))
+            cycles++;
+
+        pc = addr_abs;
+    }
+    return 0;
+}
+
+// BRANCH IF NOT OVERFLOWED
+uint8_t olc6502::BVS(){
+    if (GetFlag(V) == 0)
+    {
+        cycles++;
+        addr_abs = pc + addr_rel;
+
+        if ((addr_abs & 0xFF00) != (pc & 0xFF00))
+            cycles++;
+
+        pc = addr_abs;
+    }
+    return 0;
+}
+
+
+// clear the carry bit
+uint8_t olc6502::CLC(){
+    SetFlag(C, false);
+    return 0;
+}
+
+// clear the decimal marker
+uint8_t olc6502::CLD(){
+    SetFlag(D, false);
+    return 0;
+}
+
+
+// addition
+uint8_t olc6502::ADC(){
+    fetch();
+    // add the accumulator value to the fetched data and the carry bit
+    uint16_t temp = (uint16_t)a + (uint16_t)fetched + (uint16_t)GetFlag(C);
+    // this sets the carry bit flag when temp overflows the 16-bit threshold
+    SetFlag(C, temp > 255);
+    // this sets the zero flag if the lower 8 bits are 0
+    SetFlag(Z, (temp & 0x00FF) == 0);
+    // this sets the negative flag if the MSB is positive (1)
+    SetFlag(N, temp & 0x80);
+    // this checks if there is overflow
+    SetFlag(V, ((uint16_t)a ^ (uint16_t)temp) & ~((uint16_t)a ^ (uint16_t)fetched) & 0x0080);
+    // we then store the result in the accumulator
+    a = temp & 0x00FF;
+    // may require one extra cycle
+    return 1;
+}
+
+// subtraction
+// follows the same ideas as addition, but we first need to 'flip' the number using twos compliment
+// remember that subtraction is just addition with twos compliment
+uint8_t olc6502::SBC(){
+    fetch();
+    // invert the bits
+    uint16_t value = ((uint16_t)fetched) ^ 0x00FF;
+    // add the accumulator value to the inverted data and the carry bit
+    uint16_t temp = (uint16_t)a + value + (uint16_t)GetFlag(C);
+    SetFlag(C, temp & 0xFF00);
+    SetFlag(Z, (temp & 0x00FF) == 0);
+    SetFlag(V, (temp ^ (uint16_t)a) & (temp ^ value) & 0x0080);
+    SetFlag(N, temp & 0x0080);
+    a = temp & 0x00FF;
+    return 1;
+
+}
