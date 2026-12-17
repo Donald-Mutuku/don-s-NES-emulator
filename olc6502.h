@@ -78,6 +78,7 @@ public:
     uint16_t addr_rel = 0x00;
     uint8_t opcode = 0x00;
     uint8_t cycles = 0;
+    uint8_t temp = 0x0000;
 
 
 private:
@@ -98,6 +99,7 @@ private:
         uint8_t(olc6502::*addrmode)(void) = nullptr; // for the address mode
         uint8_t cycles = 0; // clock cycles
     };
+    
 
     // a vector that stores this table entry
     std::vector<INSTRUCTION> lookup;

@@ -54,6 +54,15 @@ void olc6502::clock()
     cycles--;
 }
 
+
+// FLAG FUNCTIONS
+
+// this obtains the value of a specified bit in the status register
+uint8_t olc6502::GetFlag(FLAGS6502 f){
+        return ((status & f) > 0) ? 1 : 0;
+}
+
+// this uses AND and OR to either remove or add a flag, respectively
 void olc6502::SetFlag(FLAGS6502 f, bool v){
     if (v)
         status |= f;
@@ -218,8 +227,7 @@ uint8_t olc6502::REL()
 /////////////// CPU INSTRUCTIONS /////////////////////
 /////////////////////////////////////////////////////
 
-/// EXTERNAL INPUTS
-/// these force the CPU into a set hardcoded by the developers
+//////// DA BASIC INSTRUCTION CODE YEAH YES OKAY MMHMM YEAH ////////
 
 // this resets the values in the registers and accumulator, as well as any other data stored in temporary memory
 void olc6502::reset()
@@ -274,32 +282,29 @@ void olc6502::irq()
 // this is a non-maskable interrupt. this one cannot be ignored or postponed.
 void olc6502::nmi()
 {
-    if (GetFlag(I) == 0)
-    {
-        // first, write program counter and status register to the stack
-        write(0x0100 + stkp, (pc >> 8) & 0X00FF);
-        stkp--;
-        write(0x0100 + stkp, pc & 0x00FF);
-        stkp--;
+    // first, write program counter and status register to the stack
+    write(0x0100 + stkp, (pc >> 8) & 0X00FF);
+    stkp--;
+    write(0x0100 + stkp, pc & 0x00FF);
+    stkp--;
 
-        SetFlag(B, 0);
-        SetFlag(U, 1);
-        SetFlag(I, 1);
-        write(0x0100 + stkp, status);
-        stkp--;
+    SetFlag(B, 0);
+    SetFlag(U, 1);
+    SetFlag(I, 1);
+    write(0x0100 + stkp, status);
+    stkp--;
 
-        // next, we check this specific address to set the new value of the program counter
-        // notice that only the address is different here as opposed to above
-        // this is because this address has preset instructions on what to do
-        // in the event of specifically non-maskable interrupts
-        // as is the case with the other hardcoded addresses above
-        addr_abs = 0xFFFA;
-        uint16_t lo = read(addr_abs + 0);
-        uint16_t hi = read(addr_abs + 1);
-        pc = (hi << 8) | lo;
+    // next, we check this specific address to set the new value of the program counter
+    // notice that only the address is different here as opposed to above
+    // this is because this address has preset instructions on what to do
+    // in the event of specifically non-maskable interrupts
+    // as is the case with the other hardcoded addresses above
+    addr_abs = 0xFFFA;
+    uint16_t lo = read(addr_abs + 0);
+    uint16_t hi = read(addr_abs + 1);
+    pc = (hi << 8) | lo;
 
-        cycles = 7;
-    }
+    cycles = 7;
 }
 
 // this restores the cpu the its state before the interrupt occurred
@@ -317,14 +322,17 @@ uint8_t olc6502::RTI(){
     return 0;
 }
 
-// this fetches whatever address we get from our addressing mode
-// except when the addressing mode is IMPLIED
+// this reads the data at the given address
+// if the addressing mode is Implied, fetch will use the address implied by the instruction
+// like if the instruction is INX, it will go straight to the X register
 uint8_t olc6502::fetch(){
     if (!(lookup[opcode].addrmode == &olc6502::IMP))
         fetched = read(addr_abs);
     return fetched;
 }
 
+
+//////// BITWISE INSTRUCTIONS ////////
 
 // bitwise AND
 uint8_t olc6502::AND(){
@@ -338,7 +346,225 @@ uint8_t olc6502::AND(){
     return 1;
 }
 
-//////////////////// BRANCHING INSTRUCTIONS
+// bitwise OR. performs OR comparison btn the value in the accumulator and the one in the specified memory address
+uint8_t olc6502::ORA(){
+    fetch();
+    a |= fetched;
+    // set Zero flag if a is 0
+    SetFlag(Z, a == 0x00);
+    // set Negative flag if the 7th bit is 1
+    SetFlag(N, a & 0x80);
+    // this operation may require an additional clock cycle
+    return 1; 
+}
+
+// bitwise XOR. performs... ehh u get the drift now
+// also why did the 6502 choose EOR and not XOR
+// trying so hard to be different
+// performative much?
+// yk i wonder how much slower this program is because of all the stupid comments i keep leaving
+uint8_t olc6502::EOR(){
+    fetch();
+    a ^= fetched;
+    // set Zero flag if a is 0
+    SetFlag(Z, a == 0x00);
+    // set Negative flag if the 7th bit is 1
+    SetFlag(N, a & 0x80);
+    // this operation may require an additional clock cycle
+    return 1;
+}
+
+// bitwise BIT
+// this one just compares the accumulator value and memory value
+// without changing the value in the accumulator
+// used to set the Z, N and V flags
+uint8_t olc6502::BIT(){
+    fetch();
+    temp = a & fetched;
+    // set Zero flag if AND result is 0
+    SetFlag(Z, (temp & 0x00FF) == 0);
+    // set negative flag if the 7th bit is 1
+    SetFlag(N, fetched & (1 << 7));
+    // set overflow flag if the 6th bit is 1
+    SetFlag(V, fetched & (1 << 6));
+    return 1;
+}
+
+// you could also write most of these instructions without the temp variable
+// i just chose to follow what my tutorial was doing because it might be useful
+// when i expand this 6502 emulator into an NES emulator
+// and need the temp variable to be readily accessible
+// otherwise, another way to write this is
+// uint8_t olc6502::BIT(){
+//  fetch();
+//  SetFlag(Z, (a & fetched) == 0);
+//  SetFlag(N, a & (1 << 7));
+//  SetFlag(V, a & (1 << 6));
+//}
+
+
+//////// COMPARISONS /////////
+
+// the cmp instruction works by subtracting the two values
+// and setting flags depending on the result
+uint8_t olc6502::CMP(){
+    fetch();
+    temp = (uint16_t)a - (uint16_t)fetched;
+    // sets a the negative flag if the 7th bit is 1
+    SetFlag(N, temp & 0x0080);
+    // sets a zero flag the result is 0
+    SetFlag(Z, (temp & 0x00FF) == 0x0000);
+    // sets a carry flag if a >= fetched
+    // the logic behind this lies in how subtraction is done in binary, with twos compliment
+    // basically, you'll have a carry bit after subtracting this way so you should set the Carry flag
+    SetFlag(C, a >= fetched);
+}
+
+// CMP, but with the x register instead
+uint8_t olc6502::CPX(){
+    fetch();
+    temp = (uint16_t)x - (uint16_t)fetched;
+    // sets a the negative flag if the 7th bit is 1
+    SetFlag(N, temp & 0x0080);
+    // sets a zero flag the result is 0
+    SetFlag(Z, (temp & 0x00FF) == 0x0000);
+    // sets a carry flag if a >= fetched
+    // the logic behind this lies in how subtraction is done in binary, with twos compliment
+    // basically, you'll have a carry bit after subtracting this way so you should set the Carry flag
+    SetFlag(C, x >= fetched);
+}
+
+// CMP with the y register
+uint8_t olc6502::CPY(){
+    fetch();
+    temp = (uint16_t)y - (uint16_t)fetched;
+    // sets a the negative flag if the 7th bit is 1
+    SetFlag(N, temp & 0x0080);
+    // sets a zero flag the result is 0
+    SetFlag(Z, (temp & 0x00FF) == 0x0000);
+    // sets a carry flag if a >= fetched
+    // the logic behind this lies in how subtraction is done in binary, with twos compliment
+    // basically, you'll have a carry bit after subtracting this way so you should set the Carry flag
+    SetFlag(C, y >= fetched);
+}
+
+//////// LOADING AND STORAGE INSTRUCTIONS ////////
+
+// load the data into the accumulator
+uint8_t olc6502::LDA(){
+    fetch();
+    a = fetched;
+    SetFlag(Z, a == 0x00);
+    SetFlag(N, a & 0x80);
+    return 1;
+}
+
+//  load data into the X register
+uint8_t olc6502::LDX(){
+    fetch();
+    x = fetched;
+    SetFlag(Z, x == 0x00);
+    SetFlag(N, x & 0x80);
+    return 1;
+}
+
+// load data into the Y register
+uint8_t olc6502::LDY(){
+    fetch();
+    y = fetched;
+    SetFlag(Z, y == 0x00);
+    SetFlag(N, y & 0x80);
+}
+
+// store the data in the accumulator at the given address
+uint8_t olc6502::STA(){
+    // write whatever is in a to the given address
+    write(addr_abs, a);
+    return 0;
+}
+
+uint8_t olc6502::STX(){
+    write(addr_abs, x);
+    return 0;
+}
+
+uint8_t olc6502::STY(){
+    write(addr_abs, y);
+    return 0;
+}
+
+
+
+//////// INCREMENTING AND DECREMENTING ////////
+
+// increment the value at the given address
+uint8_t olc6502::INC(){
+    fetch();
+    temp = fetched++;
+    // we're cutting off the extra bits because memory locations on the 6502 can only hold 8 bits at a time
+    write(addr_abs, temp & 0x00FF);
+    // checking if the value is negative
+    SetFlag(N, temp & 0x0080);
+    // checking if the value is zero
+    SetFlag(Z, (temp & 0x00FF) == 0x0000);
+    return 0;
+}
+
+// increment the value at the X register
+uint8_t olc6502::INX(){
+    x++;
+    // checking if the value is negative
+    SetFlag(N, x & 0x80);
+    // checking if the value is zero
+    SetFlag(Z, x == 0x00);
+    return 0;
+}
+
+// increment the value at the Y register
+uint8_t olc6502::INY(){
+    y++;
+    // checking if the value is negative
+    SetFlag(N, y & 0x80);
+    // checking if the value is zero
+    SetFlag(Z, y == 0x00);
+    return 0;
+}
+
+// decrement the value at the given address
+uint8_t olc6502::DEC(){
+    fetch();
+    temp = fetched--;
+    // we're cutting off the extra bits because memory locations on the 6502 can only hold 8 bits at a time
+    write(addr_abs, temp & 0x00FF);
+    // checking if the value is negative
+    SetFlag(N, temp & 0x0080);
+    // checking if the value is zero
+    SetFlag(Z, (temp & 0x00FF) == 0x0000);
+    return 0;
+}
+
+// decrement the value at the X register
+uint8_t olc6502::DEX(){
+    x--;
+    // checking if the value is negative
+    SetFlag(N, x & 0x80);
+    // checking if the value is zero
+    SetFlag(Z, x == 0x00);
+    return 0;
+}
+
+// decrement the value at the Y register
+uint8_t olc6502::DEY(){
+    y--;
+    // checking if the value is negative
+    SetFlag(N, y & 0x80);
+    // checking if the value is zero
+    SetFlag(Z, y == 0x00);
+    return 0;
+}
+
+
+/// BRANCHING INSTRUCTIONS
 // first, we check if the flag is active
 // if so, we need to branch, so we need an extra cycle for that
 // if we are crossing a page boundary, we need yet another cycle for that, so a total of 2
@@ -352,6 +578,8 @@ uint8_t olc6502::BCS(){
         cycles++;
         addr_abs = pc + addr_rel;
 
+        // if the high bits do not match (meaning we have crossed into another page)
+        // we need an extra cycle to perform the crossover
         if ((addr_abs & 0xFF00) != (pc & 0xFF00))
             cycles++;
 
@@ -438,7 +666,7 @@ uint8_t olc6502::BPL(){
 }
 
 // BRANCH IF OVERFLOWED
-uint8_t olc6502::BEQ(){
+uint8_t olc6502::BVS(){
     if (GetFlag(V) == 1)
     {
         cycles++;
@@ -453,7 +681,7 @@ uint8_t olc6502::BEQ(){
 }
 
 // BRANCH IF NOT OVERFLOWED
-uint8_t olc6502::BVS(){
+uint8_t olc6502::BVC(){
     if (GetFlag(V) == 0)
     {
         cycles++;
@@ -485,7 +713,7 @@ uint8_t olc6502::CLD(){
 uint8_t olc6502::ADC(){
     fetch();
     // add the accumulator value to the fetched data and the carry bit
-    uint16_t temp = (uint16_t)a + (uint16_t)fetched + (uint16_t)GetFlag(C);
+    temp = (uint16_t)a + (uint16_t)fetched + (uint16_t)GetFlag(C);
     // this sets the carry bit flag when temp overflows the 16-bit threshold
     SetFlag(C, temp > 255);
     // this sets the zero flag if the lower 8 bits are 0
@@ -508,7 +736,7 @@ uint8_t olc6502::SBC(){
     // invert the bits
     uint16_t value = ((uint16_t)fetched) ^ 0x00FF;
     // add the accumulator value to the inverted data and the carry bit
-    uint16_t temp = (uint16_t)a + value + (uint16_t)GetFlag(C);
+    temp = (uint16_t)a + value + (uint16_t)GetFlag(C);
     SetFlag(C, temp & 0xFF00);
     SetFlag(Z, ((temp & 0x00FF) == 0));
     SetFlag(V, (temp ^ (uint16_t)a) & (temp ^ value) & 0x0080);
@@ -517,7 +745,6 @@ uint8_t olc6502::SBC(){
     return 1;
 
 }
-
 
 // push accumulator to stack
 // this does what it says it does: it adds the value of in the accumulator to a stack
@@ -537,4 +764,6 @@ uint8_t olc6502::PLA()
     SetFlag(N, a & 0x80);
     return 0;
 }
+
+
 
