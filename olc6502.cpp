@@ -378,16 +378,13 @@ uint8_t olc6502::EOR(){
 // this one just compares the accumulator value and memory value
 // without changing the value in the accumulator
 // used to set the Z, N and V flags
+
 uint8_t olc6502::BIT(){
     fetch();
-    temp = a & fetched;
-    // set Zero flag if AND result is 0
-    SetFlag(Z, (temp & 0x00FF) == 0);
-    // set negative flag if the 7th bit is 1
+    SetFlag(Z, (a & fetched) == 0);
     SetFlag(N, fetched & (1 << 7));
-    // set overflow flag if the 6th bit is 1
     SetFlag(V, fetched & (1 << 6));
-    return 1;
+    return 0;
 }
 
 // you could also write most of these instructions without the temp variable
@@ -395,12 +392,7 @@ uint8_t olc6502::BIT(){
 // when i expand this 6502 emulator into an NES emulator
 // and need the temp variable to be readily accessible
 // otherwise, another way to write this is
-// uint8_t olc6502::BIT(){
-//  fetch();
-//  SetFlag(Z, (a & fetched) == 0);
-//  SetFlag(N, a & (1 << 7));
-//  SetFlag(V, a & (1 << 6));
-//}
+
 
 
 //////// COMPARISONS /////////
@@ -418,6 +410,7 @@ uint8_t olc6502::CMP(){
     // the logic behind this lies in how subtraction is done in binary, with twos compliment
     // basically, you'll have a carry bit after subtracting this way so you should set the Carry flag
     SetFlag(C, a >= fetched);
+    return 1;
 }
 
 // CMP, but with the x register instead
@@ -432,6 +425,7 @@ uint8_t olc6502::CPX(){
     // the logic behind this lies in how subtraction is done in binary, with twos compliment
     // basically, you'll have a carry bit after subtracting this way so you should set the Carry flag
     SetFlag(C, x >= fetched);
+    return 0;
 }
 
 // CMP with the y register
@@ -446,6 +440,7 @@ uint8_t olc6502::CPY(){
     // the logic behind this lies in how subtraction is done in binary, with twos compliment
     // basically, you'll have a carry bit after subtracting this way so you should set the Carry flag
     SetFlag(C, y >= fetched);
+    return 0;
 }
 
 //////// LOADING AND STORAGE INSTRUCTIONS ////////
@@ -474,6 +469,7 @@ uint8_t olc6502::LDY(){
     y = fetched;
     SetFlag(Z, y == 0x00);
     SetFlag(N, y & 0x80);
+    return 1;
 }
 
 // store the data in the accumulator at the given address
@@ -500,7 +496,7 @@ uint8_t olc6502::STY(){
 // increment the value at the given address
 uint8_t olc6502::INC(){
     fetch();
-    temp = fetched++;
+    temp = fetched + 1;
     // we're cutting off the extra bits because memory locations on the 6502 can only hold 8 bits at a time
     write(addr_abs, temp & 0x00FF);
     // checking if the value is negative
@@ -533,7 +529,7 @@ uint8_t olc6502::INY(){
 // decrement the value at the given address
 uint8_t olc6502::DEC(){
     fetch();
-    temp = fetched--;
+    temp = fetched - 1;
     // we're cutting off the extra bits because memory locations on the 6502 can only hold 8 bits at a time
     write(addr_abs, temp & 0x00FF);
     // checking if the value is negative
