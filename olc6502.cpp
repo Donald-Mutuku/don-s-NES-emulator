@@ -691,6 +691,7 @@ uint8_t olc6502::BVC(){
     return 0;
 }
 
+//////// FLAG INSTRUCTIONS ////////
 
 // clear the carry bit
 uint8_t olc6502::CLC(){
@@ -704,6 +705,38 @@ uint8_t olc6502::CLD(){
     return 0;
 }
 
+// clear the disable interrupts flag
+uint8_t olc6502::CLI(){
+    SetFlag(I, false);
+    return 0;
+}
+
+// clear the overflow flag
+uint8_t olc6502::CLV(){
+    SetFlag(V, false);
+    return 0;
+}
+
+// set the carry bit flag
+uint8_t olc6502::CLC(){
+    SetFlag(C, true);
+    return 0;
+}
+
+// set the decimal flag
+// this also goes unused in this project cuz the 6502 doesn't even support it
+uint8_t olc6502::SED(){
+    SetFlag(D, true);
+    return 0;
+}
+
+// set the disable interrupts flag
+uint8_t olc6502::SEI(){
+    SetFlag(I, true);
+    return 0;
+}
+
+//////// ARITHMETIC ////////
 
 // addition
 uint8_t olc6502::ADC(){
@@ -742,8 +775,10 @@ uint8_t olc6502::SBC(){
 
 }
 
+//////// STACK INSTRUCTIONS ////////
+
 // push accumulator to stack
-// this does what it says it does: it adds the value of in the accumulator to a stack
+// this does what it says it does: it adds the value of the accumulator to a stack
 uint8_t olc6502::PHA()
 {
     write(0x0100 + stkp, a);
@@ -761,5 +796,218 @@ uint8_t olc6502::PLA()
     return 0;
 }
 
+// this one pops the status from the stack and puts it back in the status register
+uint8_t olc6502::PLP(){
+    stkp++;
+    status = read(0x0100 + stkp);
+    SetFlag(U, 1);
+    return 0;
+}
+
+// and this puts the status in the stack
+uint8_t olc6502::PHP(){
+    write(0x0100 + stkp, status | B | U);
+    // removes break and unused flags
+    SetFlag(B, 0);
+    SetFlag(U, 0);
+    stkp--;
+    return 0;
+}
+
+//////// TRANSFER INSTRUCTIONS ////////
+
+// transfer value in the accumulator to the x register
+uint8_t olc6502::TAX(){
+    x = a;
+    // check if the value in x is zero and/or negative
+    SetFlag(Z, x == 0x00);
+    SetFlag(N, x & 0x80);
+    return 0;
+}
+
+// transfer the value in the accumulator to the y register
+uint8_t olc6502::TAY(){
+    y = a;
+    SetFlag(Z, x == 0x00);
+    SetFlag(N, x & 0x80);
+    return 0;
+}
+
+// transfer stack pointer to x register
+uint8_t olc6502::TSX(){
+    x = stkp;
+    SetFlag(Z, x == 0x00);
+    SetFlag(N, x & 0x80);
+    return 0;
+}
+
+// transfer x register value to accumulator
+uint8_t olc6502::TXA(){
+    a = x;
+    SetFlag(Z, a == 0x00);
+    SetFlag(N, a & 0x80);
+    return 0;
+}
+
+// transfer x register value to stack register
+uint8_t olc6502::TXS(){
+    stkp = x;
+    return 0;
+}
+
+// transfer y register value to accumulator
+uint8_t olc6502::TYA(){
+    a = y;
+    SetFlag(Z, a == 0x00);
+    SetFlag(N, a & 0x80);
+    return 0;
+}
 
 
+//////// CAPTURE INVALID OPCODES ////////
+uint8_t olc6502::XXX(){
+    return 0;
+}
+
+//////// DO NOTHING ////////
+// yes. this does nothing for a given number of clock cycles
+uint8_t olc6502::NOP(){
+    return 0;
+}
+
+
+//////// SHIFT AND ROTATE ////////
+
+// SLIDE TO THE LEFT!
+uint8_t olc6502::ASL(){
+    fetch();
+    temp = fetched << 1;
+    SetFlag(C, (temp & 0xFF00) > 0);
+    SetFlag(Z, (temp & 0x00FF) == 0x00);
+    SetFlag(N, temp & 0x80);
+    // if the addressing mode is implied, it stores the shifted result in the accumulator
+    if (lookup[opcode].addrmode == olc6502::IMP)
+        a = temp & 0x00FF;
+    // if the addressing mode is absolute, it stores the shifted result in the specified memory location
+    else
+        write(addr_abs, temp & 0x00FF);
+    return 0;
+}
+
+// SLIDE TO THE RIGHT!
+uint8_t olc6502::LSR(){
+    fetch();
+    // checks if a carry bit is present
+    SetFlag(C, fetched & 0x0001);
+    temp = fetched >> 1;
+    SetFlag(Z, (temp & 0x00FF) == 0x00);
+    SetFlag(N, temp & 0x80);
+    // if the addressing mode is implied, it stores the shifted result in the accumulator
+    if (lookup[opcode].addrmode == olc6502::IMP)
+        a = temp & 0x00FF;
+    // if the addressing mode is absolute, it stores the shifted result in the specified memory location
+    else
+        write(addr_abs, temp & 0x00FF);
+    return 0;
+}
+
+// CRISS-CROSS!
+// rotate left. this shifts EVERY bit in the byte to the left
+// while also placing the value in the carry bit in the 0 bit
+uint8_t olc6502::ROL(){
+    fetch();
+    temp = (uint16_t)(fetched << 1) | GetFlag(C);
+    SetFlag(C, temp & 0xFF00);
+    SetFlag(Z, (temp & 0x00FF) == 0x0000);
+    SetFlag(N, temp & 0x0080);
+    // if the addressing mode is implied, it stores the shifted result in the accumulator
+    if (lookup[opcode].addrmode == olc6502::IMP)
+        a = temp & 0x00FF;
+    // if the addressing mode is absolute, it stores the shifted result in the specified memory location
+    else
+        write(addr_abs, temp & 0x00FF);
+    return 0;  
+}
+
+// CRISS CROSS!
+// rotate right. does opposite of rotate left.
+uint8_t olc6502::ROR(){
+    fetch();
+    temp = (uint16_t)(GetFlag(C) << 7) | (fetched >> 1);
+    SetFlag(C, fetched & 0x01);
+    SetFlag(Z, (temp & 0x00FF) == 0x00);
+    SetFlag(N, temp & 0x0080);
+    // if the addressing mode is implied, it stores the shifted result in the accumulator
+    if (lookup[opcode].addrmode == olc6502::IMP)
+        a = temp & 0x00FF;
+    // if the addressing mode is absolute, it stores the shifted result in the specified memory location
+    else
+        write(addr_abs, temp & 0x00FF);
+    return 0;  
+}
+
+// chacha real smooth (*ᵕᴗᵕ)⁾⁾ (*ᵕᴗᵕ)⁾⁾ (*ᵕᴗᵕ)⁾⁾ (*ᵕᴗᵕ)⁾⁾ (*ᵕᴗᵕ)⁾⁾
+
+//////// FLOW INSTRUCTIONS AND INTERRUPTS ////////
+
+// tells the program counter to go to a specified location
+uint8_t olc6502::JMP(){
+    pc = addr_abs;
+    return 0;
+}
+
+// jump to subroutine
+// basically tells the program to temporarily leave the main program and perform the instruction at the given address
+uint8_t olc6502::JSR(){
+    pc--;
+
+    // stores the last 8 bits
+    write(0x0100 + stkp, (pc >> 8) & 0x00FF);
+    stkp--;
+    // stores the first 8 bits
+    write(0x0100 + stkp, pc & 0x00FF);
+    stkp--;
+
+    pc = addr_abs;
+}
+
+// return to subroutine
+// goes back to the initial memory location after jumping to a subroutine
+uint8_t olc6502::RTS(){
+    // read the pc from the stack
+
+    stkp++;
+    // reads the last 8 bits
+    pc = (uint16_t)read(0x0010 + stkp); 
+    stkp++;
+    // reads the first 8 bits and combines them with the first 8 bits
+    pc |= (uint16_t)read(0x0010 + stkp) << 8;
+
+    pc++;
+    return 0;
+}
+
+// break
+// creates an interrupt and saves the current pc to the stack pointer so that it may address the interrupt
+uint8_t olc6502::BRK(){
+    pc++;
+
+    // prevents other interrupts (except nom-maskable) from bothering the interrupt handler
+    SetFlag(I, 1);
+    // these next two store the current pc in two bytes in the stack
+    write(0x0100 + stkp, (pc >> 8) & 0x00FF);
+    stkp--;
+    write(0x0100 + stkp, pc & 0x00FF);
+    stkp--;
+
+    // sets the break flag
+    SetFlag(B, 1);
+    // pushes that flag to the stack
+    write(0x0100 + stkp, status);
+    stkp--;
+    // removes the flag
+    SetFlag(B, 0);
+
+    // goes to the interrupt vector
+    pc = (uint16_t)read(0xFFFE) | ((uint16_t)read(0xFFFF) << 8);
+}
