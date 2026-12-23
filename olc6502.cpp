@@ -1,5 +1,7 @@
+#include <cstdint>
 #include "olc6502.h"
 #include "Bus.h"
+
 
 olc6502::olc6502(){
     // the perodic table of opcodes :P
@@ -718,7 +720,7 @@ uint8_t olc6502::CLV(){
 }
 
 // set the carry bit flag
-uint8_t olc6502::CLC(){
+uint8_t olc6502::SEC(){
     SetFlag(C, true);
     return 0;
 }
@@ -828,8 +830,8 @@ uint8_t olc6502::TAX(){
 // transfer the value in the accumulator to the y register
 uint8_t olc6502::TAY(){
     y = a;
-    SetFlag(Z, x == 0x00);
-    SetFlag(N, x & 0x80);
+    SetFlag(Z, y == 0x00);
+    SetFlag(N, y & 0x80);
     return 0;
 }
 
@@ -886,7 +888,7 @@ uint8_t olc6502::ASL(){
     SetFlag(Z, (temp & 0x00FF) == 0x00);
     SetFlag(N, temp & 0x80);
     // if the addressing mode is implied, it stores the shifted result in the accumulator
-    if (lookup[opcode].addrmode == olc6502::IMP)
+    if (lookup[opcode].addrmode == &olc6502::IMP)
         a = temp & 0x00FF;
     // if the addressing mode is absolute, it stores the shifted result in the specified memory location
     else
@@ -903,7 +905,7 @@ uint8_t olc6502::LSR(){
     SetFlag(Z, (temp & 0x00FF) == 0x00);
     SetFlag(N, temp & 0x80);
     // if the addressing mode is implied, it stores the shifted result in the accumulator
-    if (lookup[opcode].addrmode == olc6502::IMP)
+    if (lookup[opcode].addrmode == &olc6502::IMP)
         a = temp & 0x00FF;
     // if the addressing mode is absolute, it stores the shifted result in the specified memory location
     else
@@ -921,7 +923,7 @@ uint8_t olc6502::ROL(){
     SetFlag(Z, (temp & 0x00FF) == 0x0000);
     SetFlag(N, temp & 0x0080);
     // if the addressing mode is implied, it stores the shifted result in the accumulator
-    if (lookup[opcode].addrmode == olc6502::IMP)
+    if (lookup[opcode].addrmode == &olc6502::IMP)
         a = temp & 0x00FF;
     // if the addressing mode is absolute, it stores the shifted result in the specified memory location
     else
@@ -938,7 +940,7 @@ uint8_t olc6502::ROR(){
     SetFlag(Z, (temp & 0x00FF) == 0x00);
     SetFlag(N, temp & 0x0080);
     // if the addressing mode is implied, it stores the shifted result in the accumulator
-    if (lookup[opcode].addrmode == olc6502::IMP)
+    if (lookup[opcode].addrmode == &olc6502::IMP)
         a = temp & 0x00FF;
     // if the addressing mode is absolute, it stores the shifted result in the specified memory location
     else
@@ -969,6 +971,8 @@ uint8_t olc6502::JSR(){
     stkp--;
 
     pc = addr_abs;
+
+    return 0;
 }
 
 // return to subroutine
@@ -978,10 +982,10 @@ uint8_t olc6502::RTS(){
 
     stkp++;
     // reads the last 8 bits
-    pc = (uint16_t)read(0x0010 + stkp); 
+    pc = (uint16_t)read(0x0100 + stkp); 
     stkp++;
     // reads the first 8 bits and combines them with the first 8 bits
-    pc |= (uint16_t)read(0x0010 + stkp) << 8;
+    pc |= (uint16_t)read(0x0100 + stkp) << 8;
 
     pc++;
     return 0;
@@ -990,9 +994,8 @@ uint8_t olc6502::RTS(){
 // break
 // creates an interrupt and saves the current pc to the stack pointer so that it may address the interrupt
 uint8_t olc6502::BRK(){
-    pc++;
 
-    // prevents other interrupts (except nom-maskable) from bothering the interrupt handler
+    // prevents other interrupts (except non-maskable) from bothering the interrupt handler
     SetFlag(I, 1);
     // these next two store the current pc in two bytes in the stack
     write(0x0100 + stkp, (pc >> 8) & 0x00FF);
@@ -1010,4 +1013,6 @@ uint8_t olc6502::BRK(){
 
     // goes to the interrupt vector
     pc = (uint16_t)read(0xFFFE) | ((uint16_t)read(0xFFFF) << 8);
+
+    return 0;
 }

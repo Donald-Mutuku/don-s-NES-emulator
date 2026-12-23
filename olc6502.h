@@ -1,7 +1,13 @@
 #pragma once
 
+#include <cstdint>
 #include <vector>
 #include <string>
+#include <map>
+
+#ifdef LOGMODE
+#include <stdio.h>
+#endif
 
 class Bus;
 
@@ -78,7 +84,7 @@ public:
     uint16_t addr_rel = 0x00;
     uint8_t opcode = 0x00;
     uint8_t cycles = 0;
-    uint8_t temp = 0x0000;
+    uint16_t temp = 0x0000;
 
 
 private:
@@ -103,6 +109,11 @@ private:
 
     // a vector that stores this table entry
     std::vector<INSTRUCTION> lookup;
+
+#ifdef LOGMODE
+private:
+    FILE* logfile = nullptr;
+#endif
 
 };
 
