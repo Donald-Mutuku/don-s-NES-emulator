@@ -1,3 +1,5 @@
+#include <iostream>
+#include <iomanip>
 #include <cstdint>
 #include "olc6502.h"
 #include "Bus.h"
@@ -1015,4 +1017,47 @@ uint8_t olc6502::BRK(){
     pc = (uint16_t)read(0xFFFE) | ((uint16_t)read(0xFFFF) << 8);
 
     return 0;
+}
+
+
+//////// CUSTOM INSTRUCTIONS ////////
+// these are instructions i made myself for this specific emulator
+
+// instead of having to manually set the number of cycles an instruction will use
+// this one simply checks the variable cycles in the clock function
+// and performs a clock cycle until cycles = 0;
+void olc6502::step() {
+    do {
+        clock();    
+    }
+    while (cycles != 0);
+}
+
+// this one checks and displays the current status of the cpu
+void olc6502::current_state(){
+    // status flag
+
+    // this array stores all the status flags
+    FLAGS6502 flags[] = {C, Z, I, D, B, U, V, N};
+
+    for (auto i : flags) {
+        uint8_t state = GetFlag(i);
+        std::cout << "Flag: " <<std::hex << i << "returns: " << (int)state << std::endl; 
+    };
+
+    // accumulator value
+    std::cout << std::hex << "Accumulator value: " << (int)a << std::endl;
+
+    // x register
+    std::cout << std::hex << "X register: " << (int)x << std::endl;
+
+    // y register
+    std::cout << std::hex << "Y register: " << (int)y << std::endl;
+
+    // program counter
+    std::cout << "Program counter: " << pc << std::endl;
+
+    // stack pointer
+    std:: cout << std::hex << "Stack pointer: " << (int)stkp << std::endl;
+
 }

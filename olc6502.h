@@ -75,6 +75,10 @@ public:
     void irq();
     void nmi();
 
+    // these are custom functions that i made for the emulator. not part of javidx9's code
+    void step();
+    void current_state();
+
     // to fetch data
     uint8_t fetch();
     // a var to store that data
